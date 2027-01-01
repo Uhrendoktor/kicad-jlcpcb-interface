@@ -431,6 +431,53 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(matches[0].is_buyable)
         self.assertEqual(matches[0].source, "JLCPCB keyword search (unofficial)")
 
+    def test_keyword_search_uses_supported_page_size_and_preserves_four_page_budget(self):
+        requests = []
+
+        def opener(request, timeout):
+            payload = json.loads(request.data.decode("utf-8"))
+            requests.append((payload["currentPage"], payload["pageSize"]))
+            # The live endpoint reports success but a null page for oversized requests.
+            if payload["pageSize"] > 100:
+                return FakeResponse({"code": 200, "data": {"componentPageInfo": None}})
+            return FakeResponse({
+                "code": 200,
+                "data": {"componentPageInfo": {
+                    "list": [{
+                        "componentCode": 10000 + payload["currentPage"],
+                        "description": "10K Ohm Thick Film Resistor",
+                        "isBuyComponent": True,
+                    }],
+                    "pages": 20,
+                }},
+            })
+
+        with TemporaryDirectory() as temp:
+            provider = JlcSearchProvider(Path(temp) / "parts.sqlite3", opener=opener)
+            matches = provider.search_by_keyword("10k")
+            self.assertEqual(requests, [(1, 100), (2, 100), (3, 100), (4, 100)])
+            self.assertEqual(
+                [item.lcsc for item in matches],
+                ["C10001", "C10002", "C10003", "C10004"],
+            )
+            requests.clear()
+            provider.search_by_keyword("10k", page_size=500, max_pages=99)
+            self.assertEqual(requests, [(1, 100), (2, 100), (3, 100), (4, 100)])
+
+    def test_mpn_search_clamps_oversized_page_requests_without_masking_invalid_response(self):
+        requests = []
+
+        def opener(request, timeout):
+            payload = json.loads(request.data.decode("utf-8"))
+            requests.append((payload["keyword"], payload["pageSize"]))
+            return FakeResponse({"code": 200, "data": {"componentPageInfo": None}})
+
+        with TemporaryDirectory() as temp:
+            provider = JlcSearchProvider(Path(temp) / "parts.sqlite3", opener=opener)
+            with self.assertRaisesRegex(RuntimeError, "has no componentPageInfo"):
+                provider.search_by_mpn("RC0402JR-0710KL", page_size=1000)
+        self.assertEqual(requests, [("RC0402JR-0710KL", 100)])
+
     def test_returns_none_when_no_match_and_no_cache(self):
         def opener(request, timeout):
             if "getComponentDetail" in request.full_url:
