@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(PLUGIN_ROOT))
 
 
+from scripts.startup_diagnostics import capture_startup_failure  # noqa: E402
 from kicad_jlcpcb import library as library_module  # noqa: E402
 from kicad_jlcpcb import plugin as browser_module  # noqa: E402
 from kicad_jlcpcb import populator as populator_module  # noqa: E402
@@ -580,6 +581,7 @@ def _launch_eeschema(
     env: dict[str, str],
     xdotool: str,
     log_path: Path,
+    output_dir: Path,
 ) -> tuple[subprocess.Popen, Any, str]:
     """Launch Eeschema and wait for its actual editor window."""
     log_file = log_path.open("w", encoding="utf-8")
@@ -593,7 +595,12 @@ def _launch_eeschema(
     try:
         window_id = _wait_for_editor(process, schematic_file, xdotool, log_path)
         return process, log_file, window_id
-    except Exception:
+    except Exception as exc:
+        try:
+            evidence = capture_startup_failure(output_dir, log_path, process.pid, exc)
+            print(f"eeschema-startup-diagnostics={evidence}", flush=True)
+        except Exception as diagnostic_error:
+            print(f"Startup diagnostics failed: {diagnostic_error!r}", flush=True)
         if process.poll() is None:
             process.terminate()
             try:
@@ -804,7 +811,7 @@ def _open_live_eeschema(output_dir: Path, work_dir: Path):
     # initialization state incomplete and can keep the IPC service unavailable.
     first_log = work_dir / "eeschema-first-run.log"
     first_process, first_log_file, first_window = _launch_eeschema(
-        eeschema, schematic_file, env, xdotool, first_log
+        eeschema, schematic_file, env, xdotool, first_log, output_dir
     )
     _close_first_run_eeschema(
         first_process, first_window, xdotool, first_log_file
@@ -823,7 +830,7 @@ def _open_live_eeschema(output_dir: Path, work_dir: Path):
     kicad = None
     try:
         process, log_file, _window_id = _launch_eeschema(
-            eeschema, schematic_file, env, xdotool, log_path
+            eeschema, schematic_file, env, xdotool, log_path, output_dir
         )
 
         deadline = time.monotonic() + 90.0
