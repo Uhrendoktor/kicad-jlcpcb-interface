@@ -19,6 +19,8 @@ from urllib.request import Request, urlopen
 
 DEFAULT_BASE_URL = "https://jlcsearch.tscircuit.com"
 DEFAULT_CACHE_TTL_SECONDS = 6 * 60 * 60
+# The live website returns componentPageInfo=null above this page size.
+_JLCPCB_SEARCH_MAX_PAGE_SIZE = 100
 _LCSC_RE = re.compile(r"(?<![A-Z0-9])C?(\d{3,})(?![A-Z0-9])", re.IGNORECASE)
 _PRICE_TIER_RE = re.compile(r"(?:^|[,;]\s*)\d+\s*-?:\s*([0-9]+(?:\.[0-9]+)?)")
 
@@ -626,7 +628,11 @@ class JlcSearchProvider:
         return None
 
     def search_by_keyword(
-        self, keyword: str, *, page_size: int = 200, max_pages: int = 2
+        self,
+        keyword: str,
+        *,
+        page_size: int = _JLCPCB_SEARCH_MAX_PAGE_SIZE,
+        max_pages: int = 4,
     ) -> list[JlcPartDetails]:
         """Search all purchasable JLCPCB listings for a value or free-form keyword.
 
@@ -637,8 +643,9 @@ class JlcSearchProvider:
         query = str(keyword or "").strip()
         if not query:
             return []
-        page_size = max(1, min(int(page_size), 500))
-        max_pages = max(1, min(int(max_pages), 3))
+        page_size = max(1, min(int(page_size), _JLCPCB_SEARCH_MAX_PAGE_SIZE))
+        # Preserve the default 400-row search budget with supported page sizes.
+        max_pages = max(1, min(int(max_pages), 4))
         found: dict[str, JlcPartDetails] = {}
         for page in range(1, max_pages + 1):
             page_info = self._fetch_mpn_page(query, page, page_size)
@@ -789,7 +796,7 @@ class JlcSearchProvider:
         wanted = _normalize_mpn(mpn)
         if not wanted:
             return []
-        page_size = max(1, min(int(page_size), 1000))
+        page_size = max(1, min(int(page_size), _JLCPCB_SEARCH_MAX_PAGE_SIZE))
         max_pages = max(1, min(int(max_pages), 25))
         found: dict[str, JlcPartDetails] = {}
         for page in range(1, max_pages + 1):

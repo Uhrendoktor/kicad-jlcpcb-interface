@@ -50,6 +50,7 @@ from kicad_jlcpcb.populator import (  # noqa: E402
 )
 from kicad_jlcpcb.provider import JlcSearchProvider  # noqa: E402
 from kicad_jlcpcb.theme import AutoHideScrollbar, apply_tk_theme  # noqa: E402
+from scripts.startup_diagnostics import capture_startup_failure  # noqa: E402
 
 ASSET_NAMES = (
     "component-browser-initial.png",
@@ -580,6 +581,7 @@ def _launch_eeschema(
     env: dict[str, str],
     xdotool: str,
     log_path: Path,
+    output_dir: Path,
 ) -> tuple[subprocess.Popen, Any, str]:
     """Launch Eeschema and wait for its actual editor window."""
     log_file = log_path.open("w", encoding="utf-8")
@@ -592,8 +594,23 @@ def _launch_eeschema(
     )
     try:
         window_id = _wait_for_editor(process, schematic_file, xdotool, log_path)
+        # The current editor can report its actual native backend in KICAD_RHI.
+        # Keep trace evidence when available without depending on trace formatting.
+        try:
+            render_trace = log_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            print(f"Could not read Eeschema renderer trace: {exc}", flush=True)
+        else:
+            for line in render_trace.splitlines():
+                if "DrawPanel: backend " in line:
+                    print(f"eeschema-renderer-trace={line}", flush=True)
         return process, log_file, window_id
-    except Exception:
+    except Exception as exc:
+        try:
+            evidence = capture_startup_failure(output_dir, log_path, process.pid, exc)
+            print(f"eeschema-startup-diagnostics={evidence}", flush=True)
+        except Exception as diagnostic_error:
+            print(f"Startup diagnostics failed: {diagnostic_error!r}", flush=True)
         if process.poll() is None:
             process.terminate()
             try:
@@ -794,17 +811,23 @@ def _open_live_eeschema(output_dir: Path, work_dir: Path):
             "KICAD_CACHE_HOME": str(home / ".cache"),
             "TMPDIR": str(tmp_root),
             "KICAD_ENABLE_WXTRACE": "1",
-            "WXTRACE": "KICAD_API",
+            # KiCad native Cairo canvas avoids its OpenGL loader failure on this
+            # disposable Xvfb editor. The independent CLI 3D rendering path is
+            # not given this override and still uses the real Mesa GL preflight.
+            "KICAD_SOFTWARE_RENDERING": "1",
+            "WXTRACE": "KICAD_API,KICAD_RHI",
             "KICAD_ALLOC_CONSOLE": "1",
         }
     )
+
+    print("eeschema-render-backend-requested=cairo KICAD_SOFTWARE_RENDERING=1", flush=True)
 
     # KiCad must generate its complete first-run profile before api.enable_server
     # is edited. Writing a tiny kicad_common.json before the first GUI launch leaves
     # initialization state incomplete and can keep the IPC service unavailable.
     first_log = work_dir / "eeschema-first-run.log"
     first_process, first_log_file, first_window = _launch_eeschema(
-        eeschema, schematic_file, env, xdotool, first_log
+        eeschema, schematic_file, env, xdotool, first_log, output_dir
     )
     _close_first_run_eeschema(
         first_process, first_window, xdotool, first_log_file
@@ -823,7 +846,7 @@ def _open_live_eeschema(output_dir: Path, work_dir: Path):
     kicad = None
     try:
         process, log_file, _window_id = _launch_eeschema(
-            eeschema, schematic_file, env, xdotool, log_path
+            eeschema, schematic_file, env, xdotool, log_path, output_dir
         )
 
         deadline = time.monotonic() + 90.0
@@ -2882,7 +2905,8 @@ def main() -> int:
             "schema_version": 1,
             "source_sha": os.environ.get("GITHUB_SHA", "local"),
             "generator": "tests/capture_visual_docs.py",
-            "renderer": "live Eeschema IPC, production Tk browser and KiCad CLI",
+            "renderer": "live Eeschema IPC (native Cairo software canvas), "
+            "production Tk browser and KiCad CLI",
             "catalogue_source": "live JLCPCB parts-page detail and MPN-search endpoints",
             "kicad_cli_version": cli_version,
             "assets": assets,
