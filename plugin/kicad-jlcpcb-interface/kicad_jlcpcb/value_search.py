@@ -127,7 +127,8 @@ def parse_passive_value_query(query: str) -> tuple[str, Decimal]:
     if (
         _CAPACITANCE_WORDS.search(normalized)
         or re.search(r"(?:[pnum]?f)$", lowered)
-        or re.fullmatch(r"\d+[pnum]\d+", normalized, re.IGNORECASE)
+        # Uppercase M is megaohms in resistor notation, not millifarads.
+        or re.fullmatch(r"\d+[pPnNuUm]\d+", normalized)
         or re.fullmatch(r"\d+(?:\.\d+)?[pnu]", normalized, re.IGNORECASE)
     ):
         kind = "capacitor"
