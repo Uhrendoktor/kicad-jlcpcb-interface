@@ -594,6 +594,16 @@ def _launch_eeschema(
     )
     try:
         window_id = _wait_for_editor(process, schematic_file, xdotool, log_path)
+        # The current editor can report its actual native backend in KICAD_RHI.
+        # Keep trace evidence when available without depending on trace formatting.
+        try:
+            render_trace = log_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            print(f"Could not read Eeschema renderer trace: {exc}", flush=True)
+        else:
+            for line in render_trace.splitlines():
+                if "DrawPanel: backend " in line:
+                    print(f"eeschema-renderer-trace={line}", flush=True)
         return process, log_file, window_id
     except Exception as exc:
         try:
@@ -801,10 +811,16 @@ def _open_live_eeschema(output_dir: Path, work_dir: Path):
             "KICAD_CACHE_HOME": str(home / ".cache"),
             "TMPDIR": str(tmp_root),
             "KICAD_ENABLE_WXTRACE": "1",
-            "WXTRACE": "KICAD_API",
+            # KiCad native Cairo canvas avoids its OpenGL loader failure on this
+            # disposable Xvfb editor. The independent CLI 3D rendering path is
+            # not given this override and still uses the real Mesa GL preflight.
+            "KICAD_SOFTWARE_RENDERING": "1",
+            "WXTRACE": "KICAD_API,KICAD_RHI",
             "KICAD_ALLOC_CONSOLE": "1",
         }
     )
+
+    print("eeschema-render-backend-requested=cairo KICAD_SOFTWARE_RENDERING=1", flush=True)
 
     # KiCad must generate its complete first-run profile before api.enable_server
     # is edited. Writing a tiny kicad_common.json before the first GUI launch leaves
@@ -2889,7 +2905,8 @@ def main() -> int:
             "schema_version": 1,
             "source_sha": os.environ.get("GITHUB_SHA", "local"),
             "generator": "tests/capture_visual_docs.py",
-            "renderer": "live Eeschema IPC, production Tk browser and KiCad CLI",
+            "renderer": "live Eeschema IPC (native Cairo software canvas), "
+            "production Tk browser and KiCad CLI",
             "catalogue_source": "live JLCPCB parts-page detail and MPN-search endpoints",
             "kicad_cli_version": cli_version,
             "assets": assets,
