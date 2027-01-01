@@ -21,7 +21,6 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(PLUGIN_ROOT))
 
 
-from scripts.startup_diagnostics import capture_startup_failure  # noqa: E402
 from kicad_jlcpcb import library as library_module  # noqa: E402
 from kicad_jlcpcb import plugin as browser_module  # noqa: E402
 from kicad_jlcpcb import populator as populator_module  # noqa: E402
@@ -51,6 +50,7 @@ from kicad_jlcpcb.populator import (  # noqa: E402
 )
 from kicad_jlcpcb.provider import JlcSearchProvider  # noqa: E402
 from kicad_jlcpcb.theme import AutoHideScrollbar, apply_tk_theme  # noqa: E402
+from scripts.startup_diagnostics import capture_startup_failure  # noqa: E402
 
 ASSET_NAMES = (
     "component-browser-initial.png",
