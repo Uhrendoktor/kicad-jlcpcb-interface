@@ -48,3 +48,32 @@ jobs:
           else
             python3 .github/scripts/repository_cleanup.py
           fi
+
+
+  delete-merged-cleanup-ref:
+    name: Delete branch belonging to merged cleanup PR
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'RUN DELETE MERGED CLEANUP REF')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Verify the exact merged PR head and delete its branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="maintenance/aggressive-repository-cleanup-execute-20270101"
+          expected_sha="ed11b3243c08d182832957a10e41e38e9b0ce85f"
+          remote_sha="$(git ls-remote --heads origin "refs/heads/$branch" | awk 'NR == 1 {print $1}')"
+          if [[ -z "$remote_sha" ]]; then
+            echo "already-absent: $branch"
+            exit 0
+          fi
+          if [[ "$remote_sha" != "$expected_sha" ]]; then
+            echo "refused-changed-head: $branch expected=$expected_sha actual=$remote_sha"
+            exit 1
+          fi
+          git push origin --delete "$branch"
+          echo "deleted-merged-pr-head: $branch"
