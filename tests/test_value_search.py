@@ -28,6 +28,9 @@ class PassiveValueSearchTests(unittest.TestCase):
             ("470R", "resistor", Decimal("470")),
             ("0R1", "resistor", Decimal("0.1")),
             ("1M", "resistor", Decimal("1000000")),
+            ("1M0", "resistor", Decimal("1000000")),
+            ("2M2", "resistor", Decimal("2200000")),
+            ("1m0", "capacitor", Decimal("1e-3")),
             ("100", "resistor", Decimal("100")),
             ("100nF", "capacitor", Decimal("1e-7")),
             ("100n", "capacitor", Decimal("1e-7")),
@@ -333,6 +336,31 @@ class PassiveValueSearchTests(unittest.TestCase):
         )
 
         self.assertEqual([details.lcsc for details, _draft in matches], ["C20005"])
+
+    def test_megaohm_eia_search_does_not_match_millifarads(self):
+        resistor = JlcPartDetails(
+            lcsc="C20009", description="2.2MΩ resistor", package="0603",
+            is_basic=True, is_buyable=True, category="Resistors",
+            attributes={"Resistance": "2.2MΩ"},
+        )
+        capacitor = JlcPartDetails(
+            lcsc="C20010", description="2.2mF capacitor", package="0603",
+            is_basic=True, is_buyable=True, category="Capacitors",
+            attributes={"Capacitance": "2.2mF"},
+        )
+
+        self.assertEqual(
+            [part.lcsc for part, _ in exact_passive_candidates(
+                "2M2", [capacitor, resistor]
+            )],
+            ["C20009"],
+        )
+        self.assertEqual(
+            [part.lcsc for part, _ in exact_passive_candidates(
+                "2m2", [capacitor, resistor]
+            )],
+            ["C20010"],
+        )
 
     def test_capacitor_candidates_match_equivalent_units(self):
         details = JlcPartDetails(
