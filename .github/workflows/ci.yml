@@ -57,7 +57,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends software-properties-common
           sudo add-apt-repository --yes ppa:kicad/kicad-dev-nightly
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends kicad-nightly python3.12-venv python3-tk python3-pil python3-pil.imagetk kicad-nightly-symbols kicad-nightly-footprints xvfb xauth xdotool x11-utils openbox at-spi2-core dbus-x11 python3-gi gir1.2-atspi-2.0
+          sudo apt-get install -y --no-install-recommends kicad-nightly python3.12-venv python3-tk python3-pil python3-pil.imagetk kicad-nightly-symbols kicad-nightly-footprints xvfb xauth xdotool x11-utils openbox at-spi2-core dbus-x11 python3-gi gir1.2-atspi-2.0 libgl1-mesa-dri libglx-mesa0 mesa-utils
           CLI="$(command -v kicad-cli-nightly || command -v kicad-cli || true)"
           if [[ -z "$CLI" ]]; then
             echo "::error::KiCad CLI was not installed"
@@ -81,7 +81,7 @@ jobs:
           set -euo pipefail
           rm -rf "$OUTPUT_DIR"
           mkdir -p "$OUTPUT_DIR"
-          xvfb-run -a -s "-screen 0 1920x3000x24" dbus-run-session -- bash -euo pipefail -c '
+          xvfb-run -a -s "-screen 0 1920x3000x24 +extension GLX" dbus-run-session -- bash -euo pipefail -c '
             openbox --sm-disable >/tmp/kicad-openbox.log 2>&1 &
             openbox_pid=$!
             trap "kill $openbox_pid 2>/dev/null || true" EXIT
@@ -102,6 +102,21 @@ jobs:
               exit 1
             fi
             xprop -root _NET_SUPPORTING_WM_CHECK
+            # Keep real OpenGL available on the virtual display without relying
+            # on runner hardware or an incidental graphics driver setup.
+            export LIBGL_ALWAYS_SOFTWARE=1
+            if ! gl_info="$(timeout 20s glxinfo -B 2>&1)"; then
+              echo "::error::Software OpenGL preflight failed on Xvfb"
+              echo "$gl_info"
+              exit 1
+            fi
+            echo "$gl_info"
+            if ! grep -Eiq "^OpenGL renderer string: (llvmpipe|softpipe|swrast)" <<< "$gl_info" ||
+               ! grep -Eq "^OpenGL version string: (2\.[1-9]|[3-9]\.[0-9])" <<< "$gl_info"; then
+              echo "::error::Xvfb did not provide Mesa software OpenGL 2.1 or later"
+              exit 1
+            fi
+            echo "xvfb-software-opengl=passed"
             "${RUNNER_TEMP}/kicad-visual-venv/bin/python" tests/capture_visual_docs.py --output-dir "$OUTPUT_DIR"
           '
 
