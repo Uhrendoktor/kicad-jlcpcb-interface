@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import gc
 import queue
 import re
-import threading
 import webbrowser
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
@@ -47,6 +45,7 @@ from .model import component_from_symbol, iter_schematic_symbols
 from .placement import place_and_select_component_from_draft
 from .provider import JlcSearchProvider, normalize_lcsc_code
 from .theme import UI_SPACING, AutoHideScrollbar, apply_tk_theme
+from .tk_lifecycle import _acquire_tk_gc_lease, _release_tk_gc_lease
 from .value_search import (
     exact_passive_candidates,
     is_lcsc_lookup_query,
@@ -59,36 +58,6 @@ PLUGIN_IDENTIFIER = "org.uhrendoktor.kicadjlcpcb"
 
 
 MAX_CATALOGUE_IMAGE_BYTES = MAX_PRODUCT_IMAGE_BYTES
-
-_TK_GC_LOCK = threading.RLock()
-_TK_GC_LEASES = 0
-_TK_GC_WAS_ENABLED = False
-
-
-def _acquire_tk_gc_lease() -> None:
-    """Keep cyclic garbage collection on Tk's owning thread while a root lives."""
-    global _TK_GC_LEASES, _TK_GC_WAS_ENABLED
-    with _TK_GC_LOCK:
-        if _TK_GC_LEASES == 0:
-            _TK_GC_WAS_ENABLED = gc.isenabled()
-            if _TK_GC_WAS_ENABLED:
-                gc.disable()
-        _TK_GC_LEASES += 1
-
-
-def _release_tk_gc_lease() -> None:
-    """Collect Tk cycles on the UI thread before restoring automatic collection."""
-    global _TK_GC_LEASES, _TK_GC_WAS_ENABLED
-    with _TK_GC_LOCK:
-        if _TK_GC_LEASES <= 0:
-            return
-        _TK_GC_LEASES -= 1
-        if _TK_GC_LEASES == 0:
-            gc.collect()
-            if _TK_GC_WAS_ENABLED:
-                gc.enable()
-            _TK_GC_WAS_ENABLED = False
-
 
 class _HoverTooltip:
     """Small delayed tooltip for compact controls whose purpose is icon-only."""
