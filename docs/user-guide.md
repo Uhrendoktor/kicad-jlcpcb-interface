@@ -95,7 +95,7 @@ The summary reports:
 
 - **Linked components** — number of linked schematic symbol instances.
 - **Unique parts** — number of distinct part-link codes.
-- **Estimated total (USD)** — returned catalogue unit price multiplied by the number of linked instances for that LCSC code, summed over priced records.
+- **Estimated total (USD)** — the catalogue unit price at the highest quantity break reached by the linked instances for each LCSC code, multiplied by that quantity and summed over priced records. Buy-price breaks take precedence over regular price breaks. Below the first break, the first published price is used for the estimate; without breaks, the returned unit price is used.
 - **Stock coverage** — unique part codes for which returned stock covers the schematic quantity, those that are short, and those whose stock could not be determined.
 
 The estimate is not a cart quote. It does not include shipping, taxes, assembly charges, order constraints or any future stock/price change. The status below the summary notes that unavailable prices are excluded and that catalogue stock is not reserved.

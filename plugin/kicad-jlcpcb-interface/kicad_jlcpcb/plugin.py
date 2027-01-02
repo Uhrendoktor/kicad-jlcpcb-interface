@@ -45,8 +45,19 @@ def _calculate_project_summary(components, provider) -> dict[str, int | float]:
         if details is None:
             unknown_parts += 1
             continue
-        if details.unit_price_usd is not None:
-            total_usd += details.unit_price_usd * quantity
+        unit_price = details.unit_price_usd
+        tiers = details.buy_price_tiers or details.price_tiers
+        if tiers:
+            eligible = [tier for tier in tiers if tier.quantity <= quantity]
+            # Below the first break, estimate at the first published price.
+            # The summary is not a cart quote and excludes order constraints.
+            tier = (
+                max(eligible, key=lambda item: item.quantity)
+                if eligible else min(tiers, key=lambda item: item.quantity)
+            )
+            unit_price = tier.unit_price_usd
+        if unit_price is not None:
+            total_usd += unit_price * quantity
             priced_quantity += quantity
         if details.stock is None:
             unknown_parts += 1
