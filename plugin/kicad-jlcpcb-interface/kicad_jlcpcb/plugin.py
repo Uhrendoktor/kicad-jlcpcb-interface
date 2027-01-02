@@ -23,6 +23,7 @@ from .model import (
 from .provider import JlcPartDetails, JlcSearchProvider
 from .selection import focus_schematic_items
 from .theme import UI_SPACING, AutoHideScrollbar, apply_tk_theme
+from .tk_lifecycle import _acquire_tk_gc_lease, _release_tk_gc_lease
 from .value_search import exact_passive_candidates, parse_passive_search_query
 
 PLUGIN_IDENTIFIER = "org.uhrendoktor.kicadjlcpcb"
@@ -266,9 +267,16 @@ class ComponentBrowser:
             "attributes": tk.StringVar(value="—"),
             "source": tk.StringVar(value="—"),
         }
-        self._build_ui()
-        self.refresh()
-        self._poll_id = self.root.after(120, self._drain_catalogue_queue)
+        # Widget callbacks and previously closed windows can leave Tcl cycles.
+        # Neither catalogue worker may collect those cycles off the GUI thread.
+        _acquire_tk_gc_lease()
+        try:
+            self._build_ui()
+            self.refresh()
+            self._poll_id = self.root.after(120, self._drain_catalogue_queue)
+        except BaseException:
+            self.close()
+            raise
 
     def _build_ui(self) -> None:
         ttk = self.ttk
@@ -1387,7 +1395,10 @@ class ComponentBrowser:
         # interpreter must all be finalized on the thread that created them.
         state.clear()
         self._closed = True
-        root.destroy()
+        try:
+            root.destroy()
+        finally:
+            _release_tk_gc_lease()
 
     def run(self) -> None:
         self.root.mainloop()

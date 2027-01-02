@@ -117,7 +117,7 @@ jobs:
               exit 1
             fi
             echo "xvfb-software-opengl=passed"
-            "${RUNNER_TEMP}/kicad-visual-venv/bin/python" tests/capture_visual_docs.py --output-dir "$OUTPUT_DIR"
+            "${RUNNER_TEMP}/kicad-visual-venv/bin/python" -X faulthandler tests/capture_visual_docs.py --output-dir "$OUTPUT_DIR"
           '
 
       - name: Upload generated visual documentation bundle
