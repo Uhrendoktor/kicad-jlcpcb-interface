@@ -1531,6 +1531,7 @@ def _drive_overview(
                         "Live MPN alternatives were not loaded for the YAGEO resistor."
                     )
             _capture_window(root, frames[index])
+            print(f"live-overview-capture=passed index={index} part={stage['part']}", flush=True)
             state["index"] += 1
             state["deadline"] = time.monotonic() + 45.0
             root.after(250, advance)
